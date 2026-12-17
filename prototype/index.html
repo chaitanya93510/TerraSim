@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TerraSim — Navi Mumbai Pilot Grid</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas" aria-label="TerraSim 3D spatial viewport"></canvas>
+
+    <header class="hud" aria-label="Viewport controls and status">
+      <div class="hud-brand">
+        <h1 class="hud-title">TerraSim</h1>
+        <span class="hud-badge">Navi Mumbai Pilot Grid (v0.1)</span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="reset-view-btn" class="hud-button" type="button">
+          Reset View
+        </button>
+      </div>
+    </header>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
