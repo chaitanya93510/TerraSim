@@ -9,18 +9,153 @@
   <body>
     <canvas id="scene-canvas" aria-label="TerraSim 3D spatial viewport"></canvas>
 
-    <header class="hud" aria-label="Viewport controls and status">
+    <!-- Top HUD -->
+    <header class="hud-top" aria-label="Viewport header and audience controls">
       <div class="hud-brand">
         <h1 class="hud-title">TerraSim</h1>
         <span class="hud-badge">Navi Mumbai Pilot Grid (v0.1)</span>
       </div>
 
       <div class="hud-actions">
+        <div class="pill-toggle" role="group" aria-label="Audience mode">
+          <button
+            type="button"
+            class="pill-option is-active"
+            data-audience="resident"
+            aria-pressed="true"
+          >
+            Resident
+          </button>
+          <button
+            type="button"
+            class="pill-option"
+            data-audience="planner"
+            aria-pressed="false"
+          >
+            Planner
+          </button>
+        </div>
+
         <button id="reset-view-btn" class="hud-button" type="button">
           Reset View
         </button>
       </div>
     </header>
+
+    <!-- Right-side Legend + Block Inspector -->
+    <aside class="hud-side" aria-label="Risk legend and block inspector">
+      <section class="glass-card legend-card">
+        <div class="legend-header">
+          <span class="card-kicker">Risk Overlay</span>
+          <span id="legend-season-label" class="legend-season">Summer Heatwave</span>
+        </div>
+        <div id="legend-ramp" class="legend-ramp is-heat" aria-hidden="true"></div>
+        <div class="legend-scale">
+          <span>Low</span>
+          <span>Moderate</span>
+          <span>High</span>
+          <span>Severe</span>
+        </div>
+      </section>
+
+      <section
+        id="inspector-card"
+        class="glass-card inspector-card is-hidden"
+        aria-live="polite"
+      >
+        <div class="inspector-header">
+          <div>
+            <div class="inspector-id-row">
+              <span id="inspector-id" class="inspector-id">NM-3C</span>
+              <span id="inspector-pin-badge" class="inspector-pin is-hidden">Pinned</span>
+            </div>
+            <p id="inspector-sector" class="inspector-sector">Turbhe Industrial</p>
+          </div>
+          <button
+            id="inspector-close-btn"
+            class="icon-close-btn is-hidden"
+            type="button"
+            aria-label="Close block inspector"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="inspector-tier-row">
+          <span class="inspector-tier-label">Risk Level</span>
+          <span id="inspector-tier" class="tier-pill tier-low">Low</span>
+        </div>
+
+        <!-- Resident View -->
+        <div id="inspector-resident" class="inspector-body">
+          <p id="inspector-summary" class="inspector-summary"></p>
+        </div>
+
+        <!-- Planner View -->
+        <div id="inspector-planner" class="inspector-body is-hidden">
+          <dl class="metrics-grid">
+            <div class="metric-item">
+              <dt id="metric-primary-label" class="metric-label">Projected Peak Temp</dt>
+              <dd id="metric-primary-value" class="metric-value">--</dd>
+            </div>
+            <div class="metric-item">
+              <dt class="metric-label">Risk Index</dt>
+              <dd id="metric-risk-index" class="metric-value">--</dd>
+            </div>
+            <div class="metric-item metric-item-wide">
+              <dt class="metric-label">Estimated Annual Damage</dt>
+              <dd id="metric-annual-damage" class="metric-value">--</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Bottom Dual-Axis Temporal Scrubber -->
+    <footer class="hud-bottom" aria-label="Temporal and seasonal risk controls">
+      <div class="glass-card scrubber-card">
+        <div class="season-toggle" role="group" aria-label="Climate hazard season">
+          <button
+            type="button"
+            class="season-option is-active"
+            data-season="heat"
+            aria-pressed="true"
+          >
+            Summer Heatwave
+          </button>
+          <button
+            type="button"
+            class="season-option"
+            data-season="flood"
+            aria-pressed="false"
+          >
+            Monsoon Flood
+          </button>
+        </div>
+
+        <div class="year-control">
+          <div class="year-label-row">
+            <label for="year-slider" class="card-kicker">Projection Year</label>
+            <output id="year-readout" for="year-slider" class="year-readout">2026</output>
+          </div>
+          <input
+            id="year-slider"
+            class="year-slider"
+            type="range"
+            min="2026"
+            max="2050"
+            step="2"
+            value="2026"
+            aria-label="Projection year from 2026 to 2050"
+          />
+          <div class="year-ticks" aria-hidden="true">
+            <span>2026</span>
+            <span>2038</span>
+            <span>2050</span>
+          </div>
+        </div>
+      </div>
+    </footer>
 
     <script type="module" src="./main.js"></script>
   </body>

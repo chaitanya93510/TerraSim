@@ -1,13 +1,22 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  AUDIENCES,
+  MIN_YEAR,
+  SEASONS,
+  createGridBlocksData,
+  getBlockRisk,
+  getInspectorMetrics,
+  sampleRiskColor,
+} from './riskData.js';
 
 const COLORS = {
   background: 0x0b0f17,
   ground: 0x0e1420,
   gridMajor: 0x263248,
   gridMinor: 0x161f30,
-  building: 0x1e293b,
-  edge: 0x475569,
+  edgeBase: new THREE.Color(0x475569),
+  edgeHighlight: new THREE.Color(0xf8fafc),
   ambient: 0x94a3b8,
   keyLight: 0xe2e8f0,
   rimLight: 0x38bdf8,
@@ -15,15 +24,6 @@ const COLORS = {
 
 const DEFAULT_CAMERA_POS = new THREE.Vector3(24, 20, 24);
 const DEFAULT_TARGET = new THREE.Vector3(0, 0, 0);
-
-const BLOCK_HEIGHTS = [
-  [1.8, 3.2, 5.4, 4.1, 2.4, 1.5],
-  [2.6, 6.2, 8.5, 5.8, 3.9, 2.1],
-  [3.4, 7.4, 11.2, 9.6, 5.2, 2.8],
-  [2.9, 5.8, 8.8, 7.1, 4.4, 2.3],
-  [2.1, 4.2, 5.6, 4.9, 3.1, 1.9],
-  [1.4, 2.5, 3.7, 3.0, 2.0, 1.3],
-];
 
 function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({
@@ -36,7 +36,7 @@ function createRenderer(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
   return renderer;
 }
 
@@ -62,7 +62,7 @@ function createControls(camera, domElement) {
   const controls = new OrbitControls(camera, domElement);
   controls.target.copy(DEFAULT_TARGET);
 
-  // Smooth damping for mouse and trackpad gestures
+  // Smooth damping for mouse, trackpad, and touch gestures
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
 
@@ -80,6 +80,12 @@ function createControls(camera, domElement) {
   controls.zoomSpeed = 0.85;
   controls.panSpeed = 0.85;
 
+  // Mobile-ready touch gestures: 1-finger rotate, 2-finger pinch-zoom & pan
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN,
+  };
+
   controls.update();
   return controls;
 }
@@ -88,11 +94,11 @@ function addLighting(scene) {
   const hemiLight = new THREE.HemisphereLight(
     COLORS.ambient,
     COLORS.background,
-    0.75
+    0.8
   );
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(COLORS.keyLight, 1.35);
+  const keyLight = new THREE.DirectionalLight(COLORS.keyLight, 1.3);
   keyLight.position.set(18, 32, 16);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
@@ -106,7 +112,6 @@ function addLighting(scene) {
   keyLight.shadow.bias = -0.0005;
   scene.add(keyLight);
 
-  // Subtle cool rim light from the opposite quadrant for architectural edge definition
   const rimLight = new THREE.DirectionalLight(COLORS.rimLight, 0.45);
   rimLight.position.set(-20, 14, -18);
   scene.add(rimLight);
@@ -144,52 +149,96 @@ function addGroundAndGrid(scene) {
   scene.add(gridHelper);
 }
 
-function addCityBlocks(scene) {
+function buildCityBlocks(scene, blocksData) {
   const gridSize = 6;
   const blockSize = 2.6;
   const spacing = 4.0;
   const halfExtent = ((gridSize - 1) * spacing) / 2;
 
-  const blockMaterial = new THREE.MeshStandardMaterial({
-    color: COLORS.building,
-    roughness: 0.85,
-    metalness: 0.12,
-  });
-
-  const edgeMaterial = new THREE.LineBasicMaterial({
-    color: COLORS.edge,
-    transparent: true,
-    opacity: 0.55,
-  });
-
   const cityGroup = new THREE.Group();
+  const blockEntries = [];
+  const blockMeshes = [];
 
-  for (let row = 0; row < gridSize; row += 1) {
-    for (let col = 0; col < gridSize; col += 1) {
-      const height = BLOCK_HEIGHTS[row][col];
-      const geometry = new THREE.BoxGeometry(blockSize, height, blockSize);
-      const mesh = new THREE.Mesh(geometry, blockMaterial);
+  blocksData.forEach((data) => {
+    const geometry = new THREE.BoxGeometry(blockSize, data.height, blockSize);
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.8,
+      metalness: 0.12,
+    });
 
-      const x = col * spacing - halfExtent;
-      const z = row * spacing - halfExtent;
-      mesh.position.set(x, height / 2, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+    const mesh = new THREE.Mesh(geometry, material);
+    const x = data.col * spacing - halfExtent;
+    const z = data.row * spacing - halfExtent;
+    mesh.position.set(x, data.height / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
 
-      const edgesGeometry = new THREE.EdgesGeometry(geometry);
-      const edges = new THREE.LineSegments(edgesGeometry, edgeMaterial);
-      mesh.add(edges);
+    const edgesGeometry = new THREE.EdgesGeometry(geometry);
+    const edgeMaterial = new THREE.LineBasicMaterial({
+      color: COLORS.edgeBase.clone(),
+      transparent: true,
+      opacity: 0.6,
+    });
+    const edges = new THREE.LineSegments(edgesGeometry, edgeMaterial);
+    mesh.add(edges);
 
-      cityGroup.add(mesh);
-    }
-  }
+    const entry = {
+      data,
+      mesh,
+      material,
+      edgeMaterial,
+      targetColor: new THREE.Color(0x1e293b),
+      targetEmissive: new THREE.Color(0x000000),
+      targetEmissiveIntensity: 0,
+      targetEdgeColor: COLORS.edgeBase.clone(),
+      targetEdgeOpacity: 0.6,
+    };
+
+    mesh.userData.blockEntry = entry;
+    cityGroup.add(mesh);
+    blockEntries.push(entry);
+    blockMeshes.push(mesh);
+  });
 
   scene.add(cityGroup);
+  return { blockEntries, blockMeshes };
 }
 
 function init() {
   const canvas = document.getElementById('scene-canvas');
   const resetButton = document.getElementById('reset-view-btn');
+  const yearSlider = document.getElementById('year-slider');
+  const yearReadout = document.getElementById('year-readout');
+  const audienceButtons = document.querySelectorAll('[data-audience]');
+  const seasonButtons = document.querySelectorAll('[data-season]');
+  const legendSeasonLabel = document.getElementById('legend-season-label');
+  const legendRamp = document.getElementById('legend-ramp');
+
+  const inspectorCard = document.getElementById('inspector-card');
+  const inspectorId = document.getElementById('inspector-id');
+  const inspectorPinBadge = document.getElementById('inspector-pin-badge');
+  const inspectorSector = document.getElementById('inspector-sector');
+  const inspectorCloseBtn = document.getElementById('inspector-close-btn');
+  const inspectorTier = document.getElementById('inspector-tier');
+  const inspectorResident = document.getElementById('inspector-resident');
+  const inspectorPlanner = document.getElementById('inspector-planner');
+  const inspectorSummary = document.getElementById('inspector-summary');
+  const metricPrimaryLabel = document.getElementById('metric-primary-label');
+  const metricPrimaryValue = document.getElementById('metric-primary-value');
+  const metricRiskIndex = document.getElementById('metric-risk-index');
+  const metricAnnualDamage = document.getElementById('metric-annual-damage');
+
+  const state = {
+    year: MIN_YEAR,
+    season: SEASONS.HEAT,
+    audience: AUDIENCES.RESIDENT,
+    hoveredEntry: null,
+    pinnedEntry: null,
+    isResetting: false,
+  };
 
   const renderer = createRenderer(canvas);
   const scene = createScene();
@@ -198,17 +247,200 @@ function init() {
 
   addLighting(scene);
   addGroundAndGrid(scene);
-  addCityBlocks(scene);
 
-  let isResetting = false;
+  const blocksData = createGridBlocksData();
+  const { blockEntries, blockMeshes } = buildCityBlocks(scene, blocksData);
 
-  resetButton.addEventListener('click', () => {
-    isResetting = true;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const downPos = { x: 0, y: 0 };
+
+  function updateBlockTargets() {
+    const activeEntry = state.pinnedEntry || state.hoveredEntry;
+
+    blockEntries.forEach((entry) => {
+      const risk = getBlockRisk(entry.data, state.season, state.year);
+      sampleRiskColor(risk, state.season, entry.targetColor);
+
+      const isActive = entry === activeEntry;
+
+      // Subtle emissive glow for high-risk hotspots and active selection
+      if (risk >= 0.58) {
+        entry.targetEmissive.copy(entry.targetColor);
+        entry.targetEmissiveIntensity = 0.12 + (risk - 0.58) * 0.65;
+      } else {
+        entry.targetEmissive.setHex(0x000000);
+        entry.targetEmissiveIntensity = 0;
+      }
+
+      if (isActive) {
+        entry.targetEmissive.copy(entry.targetColor);
+        entry.targetEmissiveIntensity = Math.max(
+          entry.targetEmissiveIntensity + 0.18,
+          0.24
+        );
+        entry.targetEdgeColor.copy(COLORS.edgeHighlight);
+        entry.targetEdgeOpacity = 0.95;
+      } else {
+        entry.targetEdgeColor.copy(COLORS.edgeBase).lerp(entry.targetColor, 0.45);
+        entry.targetEdgeOpacity = 0.55 + risk * 0.25;
+      }
+    });
+  }
+
+  function renderInspector() {
+    const activeEntry = state.pinnedEntry || state.hoveredEntry;
+    if (!activeEntry) {
+      inspectorCard.classList.add('is-hidden');
+      return;
+    }
+
+    inspectorCard.classList.remove('is-hidden');
+    inspectorId.textContent = activeEntry.data.id;
+    inspectorSector.textContent = activeEntry.data.sector;
+
+    const isPinned = Boolean(state.pinnedEntry);
+    inspectorPinBadge.classList.toggle('is-hidden', !isPinned);
+    inspectorCloseBtn.classList.toggle('is-hidden', !isPinned);
+
+    const metrics = getInspectorMetrics(
+      activeEntry.data,
+      state.season,
+      state.year
+    );
+
+    inspectorTier.textContent = metrics.tier.label;
+    inspectorTier.className = `tier-pill tier-${metrics.tier.key}`;
+
+    const isResident = state.audience === AUDIENCES.RESIDENT;
+    inspectorResident.classList.toggle('is-hidden', !isResident);
+    inspectorPlanner.classList.toggle('is-hidden', isResident);
+
+    inspectorSummary.textContent = metrics.residentSummary;
+    metricPrimaryLabel.textContent = metrics.primaryLabel;
+    metricPrimaryValue.textContent = metrics.primaryValue;
+    metricRiskIndex.textContent = metrics.riskIndex;
+    metricAnnualDamage.textContent = metrics.annualDamage;
+  }
+
+  function updateSeasonUI() {
+    const isHeat = state.season === SEASONS.HEAT;
+    legendSeasonLabel.textContent = isHeat
+      ? 'Summer Heatwave'
+      : 'Monsoon Flood';
+    legendRamp.classList.toggle('is-heat', isHeat);
+    legendRamp.classList.toggle('is-flood', !isHeat);
+
+    seasonButtons.forEach((btn) => {
+      const active = btn.dataset.season === state.season;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function updateAudienceUI() {
+    audienceButtons.forEach((btn) => {
+      const active = btn.dataset.audience === state.audience;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    renderInspector();
+  }
+
+  function pickBlockAtClientPos(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(blockMeshes, false);
+    return hits.length > 0 ? hits[0].object.userData.blockEntry : null;
+  }
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') return;
+    const hitEntry = pickBlockAtClientPos(event.clientX, event.clientY);
+    canvas.style.cursor = hitEntry ? 'pointer' : 'grab';
+
+    if (hitEntry !== state.hoveredEntry) {
+      state.hoveredEntry = hitEntry;
+      updateBlockTargets();
+      if (!state.pinnedEntry) {
+        renderInspector();
+      }
+    }
   });
 
-  // Cancel smooth reset immediately if the user grabs the viewport
+  canvas.addEventListener('pointerleave', () => {
+    if (state.hoveredEntry) {
+      state.hoveredEntry = null;
+      updateBlockTargets();
+      if (!state.pinnedEntry) {
+        renderInspector();
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerdown', (event) => {
+    downPos.x = event.clientX;
+    downPos.y = event.clientY;
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    const dx = event.clientX - downPos.x;
+    const dy = event.clientY - downPos.y;
+    if (Math.hypot(dx, dy) > 6) return; // Ignore orbit/pan drags
+
+    const hitEntry = pickBlockAtClientPos(event.clientX, event.clientY);
+    if (hitEntry) {
+      state.pinnedEntry = state.pinnedEntry === hitEntry ? null : hitEntry;
+    } else {
+      state.pinnedEntry = null;
+    }
+
+    updateBlockTargets();
+    renderInspector();
+  });
+
+  inspectorCloseBtn.addEventListener('click', () => {
+    state.pinnedEntry = null;
+    updateBlockTargets();
+    renderInspector();
+  });
+
+  yearSlider.addEventListener('input', (event) => {
+    state.year = Number(event.target.value);
+    yearReadout.textContent = String(state.year);
+    updateBlockTargets();
+    renderInspector();
+  });
+
+  seasonButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextSeason = btn.dataset.season;
+      if (nextSeason === state.season) return;
+      state.season = nextSeason;
+      updateSeasonUI();
+      updateBlockTargets();
+      renderInspector();
+    });
+  });
+
+  audienceButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextAudience = btn.dataset.audience;
+      if (nextAudience === state.audience) return;
+      state.audience = nextAudience;
+      updateAudienceUI();
+    });
+  });
+
+  resetButton.addEventListener('click', () => {
+    state.isResetting = true;
+  });
+
   controls.addEventListener('start', () => {
-    isResetting = false;
+    state.isResetting = false;
   });
 
   window.addEventListener('resize', () => {
@@ -218,13 +450,32 @@ function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   });
 
+  // Initialize visual state
+  updateSeasonUI();
+  updateBlockTargets();
+
+  const clock = new THREE.Clock();
+
   function animate() {
     requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.1);
+    const colorAlpha = 1 - Math.exp(-8 * dt);
 
-    if (isResetting) {
-      const lerpAlpha = 0.08;
-      camera.position.lerp(DEFAULT_CAMERA_POS, lerpAlpha);
-      controls.target.lerp(DEFAULT_TARGET, lerpAlpha);
+    blockEntries.forEach((entry) => {
+      entry.material.color.lerp(entry.targetColor, colorAlpha);
+      entry.material.emissive.lerp(entry.targetEmissive, colorAlpha);
+      entry.material.emissiveIntensity +=
+        (entry.targetEmissiveIntensity - entry.material.emissiveIntensity) *
+        colorAlpha;
+      entry.edgeMaterial.color.lerp(entry.targetEdgeColor, colorAlpha);
+      entry.edgeMaterial.opacity +=
+        (entry.targetEdgeOpacity - entry.edgeMaterial.opacity) * colorAlpha;
+    });
+
+    if (state.isResetting) {
+      const camAlpha = 1 - Math.exp(-6 * dt);
+      camera.position.lerp(DEFAULT_CAMERA_POS, camAlpha);
+      controls.target.lerp(DEFAULT_TARGET, camAlpha);
 
       const posDone = camera.position.distanceTo(DEFAULT_CAMERA_POS) < 0.03;
       const targetDone = controls.target.distanceTo(DEFAULT_TARGET) < 0.03;
@@ -232,7 +483,7 @@ function init() {
       if (posDone && targetDone) {
         camera.position.copy(DEFAULT_CAMERA_POS);
         controls.target.copy(DEFAULT_TARGET);
-        isResetting = false;
+        state.isResetting = false;
       }
     }
 
