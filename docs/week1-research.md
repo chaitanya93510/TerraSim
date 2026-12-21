@@ -41,4 +41,4 @@
 ## 4. UX Guardrails for Week 1 HUD Design
 1. **10-Second Legibility:** A first-time user must identify the highest-risk city block within 10 seconds using high-contrast, colorblind-safe overlays.
 2. **Zero Disorientation:** Lock camera pitch limits so users cannot flip under the map, and keep a persistent **Reset North / Reset View** control in the HUD.
-3. **Progressive Disclosure:** Default to clean, plain-English impact cards; reveal granular budget and ROI breakdowns when an intervention is active.
+3. **Progressive Disclosure:** Default to clean, plain-English impact cards; reveal granular budget and ROI breakdowns when an intervention is active. 
