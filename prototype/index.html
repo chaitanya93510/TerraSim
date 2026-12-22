@@ -42,7 +42,99 @@
       </div>
     </header>
 
-    <!-- Right-side Legend + Block Inspector -->
+    <!-- Left-Side Floating Intervention Toolbar -->
+    <aside class="hud-tools" aria-label="Resilience interventions toolbar">
+      <div class="glass-card tools-card">
+        <div class="tools-header">
+          <span class="card-kicker">Interventions</span>
+          <span id="toolbar-budget-pill" class="budget-pill">₹15.0 Cr</span>
+        </div>
+
+        <div class="tools-list" role="group" aria-label="Select resilience upgrade">
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="green_roof"
+            aria-pressed="false"
+          >
+            <span class="tool-badge tool-badge-green">GR</span>
+            <span class="tool-info">
+              <span class="tool-top-row">
+                <span class="tool-name">Green Roof</span>
+                <span class="tool-cost">₹1.5 Cr</span>
+              </span>
+              <span class="tool-effect">-35% Heat · -15% Flood</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="permeable_pavement"
+            aria-pressed="false"
+          >
+            <span class="tool-badge tool-badge-sky">PP</span>
+            <span class="tool-info">
+              <span class="tool-top-row">
+                <span class="tool-name">Permeable Pavement</span>
+                <span class="tool-cost">₹1.2 Cr</span>
+              </span>
+              <span class="tool-effect">-40% Flood · -10% Heat</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="retention_basin"
+            aria-pressed="false"
+          >
+            <span class="tool-badge tool-badge-indigo">RB</span>
+            <span class="tool-info">
+              <span class="tool-top-row">
+                <span class="tool-name">Retention Basin</span>
+                <span class="tool-cost">₹2.5 Cr</span>
+              </span>
+              <span class="tool-effect">-60% Flood</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="reflective_coating"
+            aria-pressed="false"
+          >
+            <span class="tool-badge tool-badge-slate">RC</span>
+            <span class="tool-info">
+              <span class="tool-top-row">
+                <span class="tool-name">Reflective Coating</span>
+                <span class="tool-cost">₹0.8 Cr</span>
+              </span>
+              <span class="tool-effect">-45% Heat</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn tool-btn-remove"
+            data-tool="remove"
+            aria-pressed="false"
+          >
+            <span class="tool-badge tool-badge-remove">&times;</span>
+            <span class="tool-info">
+              <span class="tool-top-row">
+                <span class="tool-name">Remove / Undo</span>
+                <span class="tool-cost">Refund</span>
+              </span>
+              <span class="tool-effect">Click or right-click block</span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right-side Legend + Budget + Block Inspector -->
     <aside class="hud-side" aria-label="Risk legend and block inspector">
       <section class="glass-card legend-card">
         <div class="legend-header">
@@ -55,6 +147,19 @@
           <span>Moderate</span>
           <span>High</span>
           <span>Severe</span>
+        </div>
+      </section>
+
+      <section id="budget-card" class="glass-card budget-card is-hidden">
+        <div class="budget-grid">
+          <div class="budget-stat">
+            <span class="metric-label">Remaining Budget</span>
+            <span id="budget-remaining" class="budget-value">₹ 15.0 Cr</span>
+          </div>
+          <div class="budget-stat">
+            <span class="metric-label">Total Spent</span>
+            <span id="budget-spent" class="budget-value budget-spent">₹ 0.0 Cr</span>
+          </div>
         </div>
       </section>
 
@@ -86,9 +191,15 @@
           <span id="inspector-tier" class="tier-pill tier-low">Low</span>
         </div>
 
+        <div id="inspector-upgrade-row" class="inspector-upgrade-row is-hidden">
+          <span class="inspector-tier-label">Active Upgrade</span>
+          <span id="inspector-upgrade-pill" class="upgrade-pill">Green Roof</span>
+        </div>
+
         <!-- Resident View -->
         <div id="inspector-resident" class="inspector-body">
           <p id="inspector-summary" class="inspector-summary"></p>
+          <p id="inspector-impact-note" class="inspector-impact-note is-hidden"></p>
         </div>
 
         <!-- Planner View -->
@@ -102,14 +213,25 @@
               <dt class="metric-label">Risk Index</dt>
               <dd id="metric-risk-index" class="metric-value">--</dd>
             </div>
-            <div class="metric-item metric-item-wide">
-              <dt class="metric-label">Estimated Annual Damage</dt>
+            <div class="metric-item">
+              <dt class="metric-label">Risk Reduction</dt>
+              <dd id="metric-reduction" class="metric-value metric-accent">0%</dd>
+            </div>
+            <div class="metric-item">
+              <dt class="metric-label">Est. Annual Damage</dt>
               <dd id="metric-annual-damage" class="metric-value">--</dd>
+            </div>
+            <div class="metric-item metric-item-wide">
+              <dt class="metric-label">Estimated 10-Year Municipal ROI</dt>
+              <dd id="metric-roi" class="metric-value metric-accent">—</dd>
             </div>
           </dl>
         </div>
       </section>
     </aside>
+
+    <!-- Toast Notification -->
+    <div id="hud-toast" class="hud-toast is-hidden" role="status" aria-live="assertive"></div>
 
     <!-- Bottom Dual-Axis Temporal Scrubber -->
     <footer class="hud-bottom" aria-label="Temporal and seasonal risk controls">

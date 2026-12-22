@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   AUDIENCES,
+  INITIAL_BUDGET_CR,
+  INTERVENTIONS,
   MIN_YEAR,
   SEASONS,
   createGridBlocksData,
@@ -62,25 +64,20 @@ function createControls(camera, domElement) {
   const controls = new OrbitControls(camera, domElement);
   controls.target.copy(DEFAULT_TARGET);
 
-  // Smooth damping for mouse, trackpad, and touch gestures
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
 
-  // Safe vertical tilt limits so the camera never flips under the map
   controls.maxPolarAngle = Math.PI / 2.2;
   controls.minPolarAngle = 0.2;
 
-  // Sensible zoom range
   controls.minDistance = 10;
   controls.maxDistance = 65;
 
-  // Ground-plane panning and balanced input speeds
   controls.screenSpacePanning = false;
   controls.rotateSpeed = 0.7;
   controls.zoomSpeed = 0.85;
   controls.panSpeed = 0.85;
 
-  // Mobile-ready touch gestures: 1-finger rotate, 2-finger pinch-zoom & pan
   controls.touches = {
     ONE: THREE.TOUCH.ROTATE,
     TWO: THREE.TOUCH.DOLLY_PAN,
@@ -185,11 +182,32 @@ function buildCityBlocks(scene, blocksData) {
     const edges = new THREE.LineSegments(edgesGeometry, edgeMaterial);
     mesh.add(edges);
 
+    // Subtle rooftop indicator cap for placed resilience interventions
+    const capGeometry = new THREE.BoxGeometry(blockSize * 0.86, 0.14, blockSize * 0.86);
+    const capMaterial = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const capMesh = new THREE.Mesh(capGeometry, capMaterial);
+    capMesh.position.y = data.height / 2 + 0.08;
+    capMesh.visible = false;
+    capMesh.scale.set(0.01, 1, 0.01);
+    mesh.add(capMesh);
+
     const entry = {
       data,
       mesh,
       material,
       edgeMaterial,
+      capMesh,
+      capMaterial,
+      interventionId: null,
+      targetCapScale: 0.01,
       targetColor: new THREE.Color(0x1e293b),
       targetEmissive: new THREE.Color(0x000000),
       targetEmissiveIntensity: 0,
@@ -214,8 +232,15 @@ function init() {
   const yearReadout = document.getElementById('year-readout');
   const audienceButtons = document.querySelectorAll('[data-audience]');
   const seasonButtons = document.querySelectorAll('[data-season]');
+  const toolButtons = document.querySelectorAll('[data-tool]');
   const legendSeasonLabel = document.getElementById('legend-season-label');
   const legendRamp = document.getElementById('legend-ramp');
+
+  const toolbarBudgetPill = document.getElementById('toolbar-budget-pill');
+  const budgetCard = document.getElementById('budget-card');
+  const budgetRemainingEl = document.getElementById('budget-remaining');
+  const budgetSpentEl = document.getElementById('budget-spent');
+  const toastEl = document.getElementById('hud-toast');
 
   const inspectorCard = document.getElementById('inspector-card');
   const inspectorId = document.getElementById('inspector-id');
@@ -223,22 +248,41 @@ function init() {
   const inspectorSector = document.getElementById('inspector-sector');
   const inspectorCloseBtn = document.getElementById('inspector-close-btn');
   const inspectorTier = document.getElementById('inspector-tier');
+  const inspectorUpgradeRow = document.getElementById('inspector-upgrade-row');
+  const inspectorUpgradePill = document.getElementById('inspector-upgrade-pill');
   const inspectorResident = document.getElementById('inspector-resident');
   const inspectorPlanner = document.getElementById('inspector-planner');
   const inspectorSummary = document.getElementById('inspector-summary');
+  const inspectorImpactNote = document.getElementById('inspector-impact-note');
   const metricPrimaryLabel = document.getElementById('metric-primary-label');
   const metricPrimaryValue = document.getElementById('metric-primary-value');
   const metricRiskIndex = document.getElementById('metric-risk-index');
+  const metricReduction = document.getElementById('metric-reduction');
   const metricAnnualDamage = document.getElementById('metric-annual-damage');
+  const metricRoi = document.getElementById('metric-roi');
 
   const state = {
     year: MIN_YEAR,
     season: SEASONS.HEAT,
     audience: AUDIENCES.RESIDENT,
+    activeTool: null,
+    remainingBudgetCr: INITIAL_BUDGET_CR,
+    totalSpentCr: 0,
     hoveredEntry: null,
     pinnedEntry: null,
     isResetting: false,
   };
+
+  let toastTimer = null;
+  function showToast(message, isInfo = false) {
+    toastEl.textContent = message;
+    toastEl.classList.toggle('is-info', isInfo);
+    toastEl.classList.remove('is-hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.add('is-hidden');
+    }, 2600);
+  }
 
   const renderer = createRenderer(canvas);
   const scene = createScene();
@@ -255,16 +299,41 @@ function init() {
   const pointer = new THREE.Vector2();
   const downPos = { x: 0, y: 0 };
 
+  function updateBudgetUI() {
+    const remaining = Math.max(0, state.remainingBudgetCr);
+    const spent = Math.max(0, state.totalSpentCr);
+    toolbarBudgetPill.textContent = `₹${remaining.toFixed(1)} Cr`;
+    toolbarBudgetPill.classList.toggle('is-low', remaining < 2.0);
+    budgetRemainingEl.textContent = `₹ ${remaining.toFixed(1)} Cr`;
+    budgetSpentEl.textContent = `₹ ${spent.toFixed(1)} Cr`;
+  }
+
   function updateBlockTargets() {
     const activeEntry = state.pinnedEntry || state.hoveredEntry;
 
     blockEntries.forEach((entry) => {
-      const risk = getBlockRisk(entry.data, state.season, state.year);
+      const risk = getBlockRisk(
+        entry.data,
+        state.season,
+        state.year,
+        entry.interventionId
+      );
       sampleRiskColor(risk, state.season, entry.targetColor);
 
       const isActive = entry === activeEntry;
+      const intervention = entry.interventionId
+        ? INTERVENTIONS[entry.interventionId]
+        : null;
 
-      // Subtle emissive glow for high-risk hotspots and active selection
+      if (intervention) {
+        entry.capMesh.visible = true;
+        entry.targetCapScale = 1;
+        entry.capMaterial.color.set(intervention.color);
+        entry.capMaterial.emissive.set(intervention.color);
+      } else {
+        entry.targetCapScale = 0.01;
+      }
+
       if (risk >= 0.58) {
         entry.targetEmissive.copy(entry.targetColor);
         entry.targetEmissiveIntensity = 0.12 + (risk - 0.58) * 0.65;
@@ -281,6 +350,9 @@ function init() {
         );
         entry.targetEdgeColor.copy(COLORS.edgeHighlight);
         entry.targetEdgeOpacity = 0.95;
+      } else if (intervention) {
+        entry.targetEdgeColor.set(intervention.color);
+        entry.targetEdgeOpacity = 0.85;
       } else {
         entry.targetEdgeColor.copy(COLORS.edgeBase).lerp(entry.targetColor, 0.45);
         entry.targetEdgeOpacity = 0.55 + risk * 0.25;
@@ -303,10 +375,20 @@ function init() {
     inspectorPinBadge.classList.toggle('is-hidden', !isPinned);
     inspectorCloseBtn.classList.toggle('is-hidden', !isPinned);
 
+    const intervention = activeEntry.interventionId
+      ? INTERVENTIONS[activeEntry.interventionId]
+      : null;
+
+    inspectorUpgradeRow.classList.toggle('is-hidden', !intervention);
+    if (intervention) {
+      inspectorUpgradePill.textContent = `${intervention.name} (₹${intervention.costCr.toFixed(1)} Cr)`;
+    }
+
     const metrics = getInspectorMetrics(
       activeEntry.data,
       state.season,
-      state.year
+      state.year,
+      activeEntry.interventionId
     );
 
     inspectorTier.textContent = metrics.tier.label;
@@ -317,10 +399,74 @@ function init() {
     inspectorPlanner.classList.toggle('is-hidden', isResident);
 
     inspectorSummary.textContent = metrics.residentSummary;
+    inspectorImpactNote.classList.toggle('is-hidden', !metrics.residentImpactNote);
+    inspectorImpactNote.textContent = metrics.residentImpactNote;
+
     metricPrimaryLabel.textContent = metrics.primaryLabel;
     metricPrimaryValue.textContent = metrics.primaryValue;
     metricRiskIndex.textContent = metrics.riskIndex;
+    metricReduction.textContent =
+      metrics.reductionPct > 0 ? `-${metrics.reductionPct}%` : '0%';
     metricAnnualDamage.textContent = metrics.annualDamage;
+    metricRoi.textContent = metrics.roi10Yr;
+  }
+
+  function applyInterventionToBlock(entry, toolId) {
+    if (toolId === 'remove') {
+      if (!entry.interventionId) {
+        showToast('No upgrade on this block to remove.', true);
+        return;
+      }
+      const prev = INTERVENTIONS[entry.interventionId];
+      state.remainingBudgetCr = Number(
+        (state.remainingBudgetCr + prev.costCr).toFixed(2)
+      );
+      state.totalSpentCr = Number(
+        Math.max(0, state.totalSpentCr - prev.costCr).toFixed(2)
+      );
+      entry.interventionId = null;
+      updateBudgetUI();
+      updateBlockTargets();
+      renderInspector();
+      showToast(`Removed ${prev.name} (+₹${prev.costCr.toFixed(1)} Cr refunded)`, true);
+      return;
+    }
+
+    const next = INTERVENTIONS[toolId];
+    if (!next) return;
+
+    if (entry.interventionId === toolId) {
+      showToast(`${next.name} is already installed on ${entry.data.id}.`, true);
+      return;
+    }
+
+    const refund = entry.interventionId
+      ? INTERVENTIONS[entry.interventionId].costCr
+      : 0;
+    const netCost = Number((next.costCr - refund).toFixed(2));
+
+    if (netCost > state.remainingBudgetCr + 1e-6) {
+      showToast(
+        `Insufficient budget: need ₹${next.costCr.toFixed(1)} Cr (₹${state.remainingBudgetCr.toFixed(1)} Cr left)`
+      );
+      return;
+    }
+
+    state.remainingBudgetCr = Number((state.remainingBudgetCr - netCost).toFixed(2));
+    state.totalSpentCr = Number((state.totalSpentCr + netCost).toFixed(2));
+    entry.interventionId = toolId;
+
+    updateBudgetUI();
+    updateBlockTargets();
+    renderInspector();
+  }
+
+  function updateToolUI() {
+    toolButtons.forEach((btn) => {
+      const active = btn.dataset.tool === state.activeTool;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
   }
 
   function updateSeasonUI() {
@@ -339,6 +485,9 @@ function init() {
   }
 
   function updateAudienceUI() {
+    const isPlanner = state.audience === AUDIENCES.PLANNER;
+    budgetCard.classList.toggle('is-hidden', !isPlanner);
+
     audienceButtons.forEach((btn) => {
       const active = btn.dataset.audience === state.audience;
       btn.classList.toggle('is-active', active);
@@ -360,7 +509,11 @@ function init() {
   canvas.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'touch') return;
     const hitEntry = pickBlockAtClientPos(event.clientX, event.clientY);
-    canvas.style.cursor = hitEntry ? 'pointer' : 'grab';
+    canvas.style.cursor = hitEntry
+      ? state.activeTool
+        ? 'crosshair'
+        : 'pointer'
+      : 'grab';
 
     if (hitEntry !== state.hoveredEntry) {
       state.hoveredEntry = hitEntry;
@@ -387,19 +540,48 @@ function init() {
   });
 
   canvas.addEventListener('pointerup', (event) => {
+    if (event.button !== 0) return;
     const dx = event.clientX - downPos.x;
     const dy = event.clientY - downPos.y;
-    if (Math.hypot(dx, dy) > 6) return; // Ignore orbit/pan drags
+    if (Math.hypot(dx, dy) > 6) return;
 
     const hitEntry = pickBlockAtClientPos(event.clientX, event.clientY);
     if (hitEntry) {
-      state.pinnedEntry = state.pinnedEntry === hitEntry ? null : hitEntry;
+      if (state.activeTool) {
+        state.pinnedEntry = hitEntry;
+        applyInterventionToBlock(hitEntry, state.activeTool);
+      } else {
+        state.pinnedEntry = state.pinnedEntry === hitEntry ? null : hitEntry;
+        updateBlockTargets();
+        renderInspector();
+      }
     } else {
       state.pinnedEntry = null;
+      updateBlockTargets();
+      renderInspector();
     }
+  });
 
-    updateBlockTargets();
-    renderInspector();
+  // Right-click shortcut to remove/refund an upgraded block
+  canvas.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const dx = event.clientX - downPos.x;
+    const dy = event.clientY - downPos.y;
+    if (Math.hypot(dx, dy) > 6) return;
+
+    const hitEntry = pickBlockAtClientPos(event.clientX, event.clientY);
+    if (hitEntry && hitEntry.interventionId) {
+      state.pinnedEntry = hitEntry;
+      applyInterventionToBlock(hitEntry, 'remove');
+    }
+  });
+
+  toolButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const toolId = btn.dataset.tool;
+      state.activeTool = state.activeTool === toolId ? null : toolId;
+      updateToolUI();
+    });
   });
 
   inspectorCloseBtn.addEventListener('click', () => {
@@ -450,8 +632,9 @@ function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   });
 
-  // Initialize visual state
+  updateBudgetUI();
   updateSeasonUI();
+  updateAudienceUI();
   updateBlockTargets();
 
   const clock = new THREE.Clock();
@@ -470,6 +653,16 @@ function init() {
       entry.edgeMaterial.color.lerp(entry.targetEdgeColor, colorAlpha);
       entry.edgeMaterial.opacity +=
         (entry.targetEdgeOpacity - entry.edgeMaterial.opacity) * colorAlpha;
+
+      if (entry.capMesh.visible) {
+        const nextScale =
+          entry.capMesh.scale.x +
+          (entry.targetCapScale - entry.capMesh.scale.x) * colorAlpha;
+        entry.capMesh.scale.set(nextScale, 1, nextScale);
+        if (entry.targetCapScale < 0.05 && nextScale < 0.03) {
+          entry.capMesh.visible = false;
+        }
+      }
     });
 
     if (state.isResetting) {
